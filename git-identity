@@ -144,9 +144,12 @@ cmd_setup() {
 
   echo "Step 3 of 3: check"
   if git fetch -q origin 2>/dev/null; then echo "  fetch with the token: OK"; else echo "  fetch with the token: FAILED (token not for this repo, or storage not readable; run 'git fetch' to see the error)"; fi
-  local had_head=1; git rev-parse -q --verify HEAD >/dev/null 2>&1 || had_head=0
-  if git -c commit.gpgsign=true commit -q --allow-empty -m "git identity check" 2>/dev/null; then
-    local st; st=$(git log -1 --format=%G?); if [ $had_head = 1 ]; then git reset -q --hard HEAD~1; else git update-ref -d HEAD; fi
+  # The check commit is built with commit-tree, so it never touches HEAD, the index or the working tree.
+  # (It used to be a real commit undone with 'git reset --hard', which discarded uncommitted work.)
+  local tree chk st
+  tree=$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null) || tree=$(git hash-object -w -t tree /dev/null)
+  if chk=$(printf 'git identity check\n' | git commit-tree -S "$tree" 2>/dev/null) && [ -n "$chk" ]; then
+    st=$(git log -1 --format=%G? "$chk")
     [ "$st" = G ] && echo "  signed commit: OK (good signature)" || echo "  signed commit: made, but not verifiable locally (status $st); check $SIGNERS"
   else echo "  signed commit: FAILED (authentication declined, or key unavailable)"; fi
   echo; cmd_show
